@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   scan:
@@ -26,6 +27,35 @@ jobs:
       - name: Scan RedFlagDeals Hot Deals
         run: node functions/scheduled/parseRSS/github-scanner.js
 
+      - name: Create GitHub alerts for possible price errors
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const alertsPath = '.github/data/alerts.json';
+            const alerts = fs.existsSync(alertsPath) ? JSON.parse(fs.readFileSync(alertsPath, 'utf8')) : [];
+            for (const deal of alerts) {
+              const body = [
+                '## Possible pricing error detected',
+                '',
+                '**Source:** ' + deal.source,
+                '**Deal:** [' + deal.title + '](' + deal.link + ')',
+                '',
+                deal.description || 'No description was included in the feed.',
+                '',
+                '> This is an automated candidate alert, not a verified retailer error.',
+                '',
+                '<!-- Deal Hunter ID: ' + deal.id + ' -->'
+              ].join('\n');
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: '🚨 Deal Hunter: ' + deal.title,
+                body
+              });
+              core.info('Created alert issue for: ' + deal.title);
+            }
+            if (alerts.length === 0) core.info('No new price-error alerts this scan.');
       - name: Save deal history
         run: |
           git config user.name "github-actions[bot]"
