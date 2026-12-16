@@ -71,46 +71,28 @@ module.exports.parse = async function(feed, dbArticles, articles, newArticles, u
 async function saveDB(feed, dbArticles, articles, newArticles, updateArticles) {
     for (const article of articles) {
         try {
-            if (article.source === feed.id) {
-                const dbArticle = dbArticles.find((dbArticle) => dbArticle.id === article.id);
+            if (article.source !== feed.id) continue;
 
-                if (!dbArticle) {
-                    functions.logger.log('New article: ' + article.id);
-                    await database.setArticle(article.id, article, false);
-                    dbArticles.push(article);
-                    newArticles.push(article);
-                } else if (updateArticles.length < 10) {
-                    // Deal was found so check if we should update it.
-                    let shouldUpdate = dbArticle.title != article.title || dbArticle.link != article.link || dbArticle.thumbnail != article.thumbnail ||
-                        dbArticle.external_source != article.external_source;
+            const dbArticle = dbArticles.find((item) => item.id === article.id);
 
-                    if (!shouldUpdate && article.score) {
-                        const difference = Math.abs(dbArticle.score - article.score);
-                        if (article.score >= 200 || article.score <= -200) {
-                            shouldUpdate = difference >= 100;
-                        } else if (article.score >= 100 || article.score <= -100) {
-                            shouldUpdate = difference >= 50;
-                        } else if (article.score >= 20 || article.score <= -20) {
-                            shouldUpdate = difference >= 10;
-                        } else if (article.score >= 10 || article.score <= -10) {
-                            shouldUpdate = difference >= 5;
-                        } else if (article.score > 2 || article.score < -2) {
-                            shouldUpdate = difference >= 3;
-                        } else {
-                            shouldUpdate = difference >= 2;
-                        }
-                    }
+            if (!dbArticle) {
+                functions.logger.log('New article: ' + article.id);
+                await database.setArticle(article.id, article, false);
+                dbArticles.push(article);
+                newArticles.push(article);
+            } else {
+                const shouldUpdate =
+                    dbArticle.title !== article.title ||
+                    dbArticle.link !== article.link ||
+                    dbArticle.thumbnail !== article.thumbnail ||
+                    dbArticle.score !== article.score ||
+                    dbArticle.external_source !== article.external_source;
 
-                    if (shouldUpdate) {
-                        dbArticle.title = article.title;
-                        dbArticle.link = article.link;
-                        dbArticle.thumbnail = article.thumbnail;
-                        dbArticle.external_source = article.external_source;
-                        dbArticle.score = article.score;
-                        await database.setArticle(dbArticle.id, dbArticle, false);
-                        updateArticles.push(dbArticle);
-                        functions.logger.log('Updated article: ' + article.id);
-                    }
+                if (shouldUpdate && updateArticles.length < 10) {
+                    Object.assign(dbArticle, article);
+                    await database.setArticle(dbArticle.id, dbArticle, false);
+                    updateArticles.push(dbArticle);
+                    functions.logger.log('Updated article: ' + article.id);
                 }
             }
         } catch (error) {
@@ -119,21 +101,21 @@ async function saveDB(feed, dbArticles, articles, newArticles, updateArticles) {
     }
 
     const oneDayAgo = helpers.getDaysAgo(1);
+
     for (let i = dbArticles.length - 1; i >= 0; i--) {
         try {
             const dbArticle = dbArticles[i];
+
             if (dbArticle.source === feed.id) {
-                const foundArticle = articles.find((article) => article.id === dbArticle.id);
+                const foundArticle = articles.find((item) => item.id === dbArticle.id);
 
                 if (!foundArticle && dbArticle.posted_date < oneDayAgo) {
-                    // Delete from DB if over a day old and remove from array.
                     await database.deleteArticle(dbArticle.id);
                     dbArticles.splice(i, 1);
-                    functions.logger.info('Article ' + dbArticle.id + ' removed from DB');
                 }
             }
         } catch (error) {
-            functions.logger.error('Error removing article ' + dbArticles[i].id, error);
+            functions.logger.error('Error removing article', error);
         }
     }
 }
