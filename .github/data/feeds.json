@@ -1,0 +1,9 @@
+{
+  "feeds": [
+    {
+      "id": "rfd-hot-deals",
+      "name": "RedFlagDeals Hot Deals",
+      "url": "https://forums.redflagdeals.com/feed/forum/9"
+    }
+  ]
+}
