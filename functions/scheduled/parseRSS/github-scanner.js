@@ -116,7 +116,7 @@ async function main() {
             if (!previous) {
                 newDeals.push(deal);
                 state.items[id] = deal;
-            } else if (previous.title !== title || previous.link !== link) {
+            } else if (previous.title !== title || previous.link !== link || previous.description !== description || JSON.stringify(previous.tags || []) !== JSON.stringify(deal.tags || [])) {
                 updatedDeals.push(deal);
                 state.items[id] = deal;
             }
@@ -155,7 +155,8 @@ async function main() {
         if (newDeals.length) {
             lines.push('## New deals', '');
             for (const deal of newDeals) {
-                lines.push('- [' + deal.title.replace(/\]/g, '\\]') + '](' + deal.link + ')');
+                const priorityTag = deal.tags && deal.tags.includes('price error') ? '**🚨 PRICE ERROR — HIGH PRIORITY** ' : '';
+                lines.push('- ' + priorityTag + '[' + deal.title.replace(/\]/g, '\\]') + '](' + deal.link + ')');
             }
         } else {
             lines.push('No new deals since the previous scan.', '');
