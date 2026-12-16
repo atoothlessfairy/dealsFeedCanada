@@ -15,6 +15,11 @@ function readJson(file, fallback) {
     }
 }
 
+function readEntryLink(entry) {
+    const link = entry.find('link').first();
+    return (link.attr('href') || link.text() || '').trim();
+}
+
 async function main() {
     const config = readJson(configPath, { feeds: [] });
     const state = readJson(statePath, { version: 1, items: {} });
@@ -25,7 +30,10 @@ async function main() {
         console.log('Checking ' + feed.name);
 
         const response = await fetch(feed.url, {
-            headers: { 'user-agent': 'DealHunterCanada/1.0 (GitHub Actions RSS reader)' },
+            headers: {
+                'user-agent': 'DealHunterCanada/1.0 (GitHub Actions RSS reader)',
+                'accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+            },
             signal: AbortSignal.timeout(15000),
         });
 
@@ -35,20 +43,31 @@ async function main() {
 
         const xml = await response.text();
         const $ = cheerio.load(xml, { xmlMode: true });
-        const entries = $('item');
+        // RedFlagDeals may return Atom (<entry>) as well as RSS (<item>).
+        const entries = $('item, entry');
 
         if (!entries.length) {
-            throw new Error('No RSS items found in ' + feed.name + ' feed');
+            const rootName = $('*').first().prop('tagName') || 'unknown';
+            throw new Error(feed.name + ' returned XML but no RSS <item> or Atom <entry> elements (root: ' + rootName + ')');
         }
+
+        let validEntries = 0;
 
         entries.each((index, element) => {
             const item = $(element);
-            const title = item.find('title').first().text().trim();
-            const link = item.find('link').first().text().trim();
-            const guid = item.find('guid').first().text().trim() || link;
-            const postedAt = item.find('pubDate').first().text().trim();
+            const title = item.children('title').first().text().trim() || item.find('title').first().text().trim();
+            const link = readEntryLink(item);
+            const guid = item.children('guid').first().text().trim()
+                || item.children('id').first().text().trim()
+                || item.find('guid').first().text().trim()
+                || link;
+            const postedAt = item.children('pubDate').first().text().trim()
+                || item.children('published').first().text().trim()
+                || item.children('updated').first().text().trim()
+                || item.find('pubDate, published, updated').first().text().trim();
 
             if (!title || !link || !guid) return;
+            validEntries++;
 
             const id = feed.id + ':' + guid;
             const previous = state.items[id];
@@ -70,7 +89,11 @@ async function main() {
             }
         });
 
-        console.log('Found ' + entries.length + ' feed entries.');
+        if (!validEntries) {
+            throw new Error(feed.name + ' feed contained entries, but none had a usable title and link');
+        }
+
+        console.log('Found ' + validEntries + ' usable feed entries.');
     }
 
     const allDeals = Object.values(state.items);
