@@ -1,4 +1,3 @@
-
 name: Deal Hunter
 
 on:
@@ -6,17 +5,35 @@ on:
   schedule:
     - cron: "*/15 * * * *"
 
+permissions:
+  contents: write
+
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
-      - name: Start Deal Hunter
-        run: echo "Deal Hunter workflow is running!"
+      - name: Install scanner dependencies
+        run: npm ci --prefix functions/scheduled/parseRSS
+
+      - name: Scan RedFlagDeals Hot Deals
+        run: node functions/scheduled/parseRSS/github-scanner.js
+
+      - name: Save deal history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/data/deals.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Deal Hunter scan history"
+            git push
+          else
+            echo "No deal history changes to save."
+          fi
