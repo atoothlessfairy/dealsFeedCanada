@@ -20,6 +20,34 @@ function readEntryLink(entry) {
     return (link.attr('href') || link.text() || '').trim();
 }
 
+// Give likely pricing mistakes a dedicated tag and a higher review priority.
+function classifyDeal(title, description) {
+    const text = (title + ' ' + description).toLowerCase().replace(/[–—]/g, '-');
+    const priceErrorPatterns = [
+        /\bprice\s*error\b/,
+        /\bpricing\s*error\b/,
+        /\bprice\s*mistake\b/,
+        /\bpricing\s*mistake\b/,
+        /\bmis[- ]?priced?\b/,
+        /\bmisprice\b/,
+        /\bincorrect\s+price\b/,
+        /\bwrong\s+price\b/,
+        /\bpricing\s+glitch\b/,
+        /\bprice\s+glitch\b/,
+        /\bpricing\s+typo\b/,
+        /\bprice\s+typo\b/,
+        /\btypo\s+in\s+(?:the\s+)?price\b/,
+        /\bpriced\s+incorrectly\b/,
+    ];
+    const tags = [];
+    if (priceErrorPatterns.some((pattern) => pattern.test(text))) tags.push('price error');
+    return {
+        tags,
+        priorityScore: tags.includes('price error') ? 100 : 0,
+        priorityReason: tags.includes('price error') ? 'Possible retailer pricing error' : '',
+    };
+}
+
 async function main() {
     const config = readJson(configPath, { feeds: [] });
     const state = readJson(statePath, { version: 1, items: {} });
@@ -56,6 +84,9 @@ async function main() {
         entries.each((index, element) => {
             const item = $(element);
             const title = item.children('title').first().text().trim() || item.find('title').first().text().trim();
+            const description = item.children('description, summary, content').first().text().trim()
+                || item.find('description, summary, content').first().text().trim();
+            const classification = classifyDeal(title, description);
             const link = readEntryLink(item);
             const guid = item.children('guid').first().text().trim()
                 || item.children('id').first().text().trim()
@@ -75,8 +106,10 @@ async function main() {
                 id,
                 source: feed.name,
                 title,
+                description,
                 link,
                 postedAt,
+                ...classification,
                 firstSeenAt: previous ? previous.firstSeenAt : new Date().toISOString(),
             };
 
